@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <link rel="preload" href="" as="script">
+    <style>
+        /* fireworks canvas sits behind the flower canvas */
+        #fw {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%,-50%);
+            width: min(90vmin, 800px);
+            height: min(90vmin, 800px);
+            pointer-events: none;
+            border-radius: 18px;
+            filter: blur(0.6px);
+            z-index: 0;
+        }
+
+        /* ensure the main canvas sits above fireworks */
+        canvas#c { position: relative; z-index: 1; }
+
+        /* love text below the flower - minimal, signature-like */
+        .love {
+            position: fixed;
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: calc(50% - 42vmin); /* tries to sit right below the centered canvas */
+            margin-top: 8px;
+            z-index: 2;
+            /* use a light, slightly italic style for a signature feel while remaining clear */
+            font-family: "Segoe UI", system-ui, -apple-system, "Segoe Script", "Segoe UI Emoji", "Helvetica Neue", Arial, "Brush Script MT", cursive;
+            font-weight: 400;
+            font-style: italic;
+            color: #ffd4e9;
+            font-size: min(4.2vmin, 32px);
+            letter-spacing: 0.2px;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.35);
+            pointer-events: none;
+            transform-origin: center;
+            -webkit-font-smoothing: antialiased;
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 10px;
+            /* keep a very subtle backdrop so it reads on varied backgrounds */
+            background: rgba(255,255,255,0.02);
+            animation: flicker 3.4s infinite;
+            opacity: 0.98;
+            text-align: center;
+            line-height: 1.05;
+        }
+
+        .love .note {
+            display: block;
+            font-size: 0.56em; /* smaller note under the main line */
+            opacity: 0.9;
+            margin-top: 6px;
+            font-style: normal; /* keep the note legible and not italic */
+            color: #ffeaf2;
+            letter-spacing: 0.1px;
+        }
+
+        @keyframes flicker {
+            0%   { opacity:0.98; transform: translateX(-50%) scale(1); text-shadow: 0 2px 8px rgba(255,190,220,0.12); }
+            6%   { opacity:0.9; transform: translateX(-50%) scale(0.998); text-shadow: 0 1px 5px rgba(255,160,200,0.08); }
+            12%  { opacity:0.96; transform: translateX(-50%) scale(1.001); text-shadow: 0 2px 9px rgba(255,200,230,0.14); }
+            40%  { opacity:0.92; transform: translateX(-50%) scale(0.999); text-shadow: 0 1px 6px rgba(255,170,210,0.09); }
+            70%  { opacity:0.98; transform: translateX(-50%) scale(1); text-shadow: 0 2px 10px rgba(255,210,240,0.16); }
+            100% { opacity:0.98; transform: translateX(-50%) scale(1); }
+        }
+
+        /* small responsive tweak so the love text sits nicely under smaller canvases */
+        @media (max-width:520px) {
+            .love { font-size: 16px; bottom: calc(50% - 35vmin); padding: 4px 8px; }
+            .love .note { font-size: 0.7em; margin-top:4px; }
+        }
+        </style>
+
+        <script>
+        (function(){
+        // create fireworks canvas and the "I love you Mommy" element once DOM is ready
+        function init() {
+            const mainCanvas = document.getElementById('c');
+            if (!mainCanvas) { // wait a bit if main canvas not yet there
+            return setTimeout(init, 40);
+            }
+
+            // Insert fireworks canvas behind the main canvas
+            const fw = document.createElement('canvas');
+            fw.id = 'fw';
+            // place it before the main canvas so it's visually behind (z-index 0 vs 1)
+            mainCanvas.parentNode.insertBefore(fw, mainCanvas);
+
+            // create the love text element below the flower canvas
+            const love = document.createElement('div');
+            love.className = 'love';
+            love.innerHTML = 'I love you Mommy<br><span class="note">(Kani lang sa kay way budget boquet)</span>';
+            document.body.appendChild(love);
+
+            const fctx = fw.getContext('2d');
+            let particles = [];
+            let bursts = [];
+            let lastSpawn = 0;
+
+            function fitFw() {
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            const rect = fw.getBoundingClientRect();
+            fw.width = Math.floor(rect.width * dpr);
+            fw.height = Math.floor(rect.height * dpr);
+            fw.style.left = rect.left + rect.width/2 + 'px';
+            fw.style.top  = rect.top + rect.height/2 + 'px';
+            fctx.setTransform(dpr,0,0,dpr, -rect.width/2, -rect.height/2); // center coords
+            }
+            fitFw();
+            window.addEventListener('resize', fitFw);
+
+            // particle constructor
+            function spawnBurst(x, y, hue, count, spread, speedMul) {
+            const base = performance.now();
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI*2;
+                const speed = (Math.random()*0.6 + 0.8) * (1 + Math.random()*speedMul);
+                const vx = Math.cos(angle) * speed * spread;
+                const vy = Math.sin(angle) * speed * spread;
+                particles.push({
+                x, y, vx, vy,
+                ax: 0, ay: 0.04 + Math.random()*0.02,
+                life: 0,
+                ttl: 55 + Math.floor(Math.random()*40),
+                size: 1 + Math.random()*2,
+                hue: (hue + (Math.random()*60 - 30) + 360) % 360,
+                alpha: 1,
+                created: base
+                });
+            }
+            }
+
+            // spawn occasional subtle background bursts
+            function spawnRandomBackground() {
+            const rect = mainCanvas.getBoundingClientRect();
+            // pick position around the flower center area with some spread
+            const cx = rect.left + rect.width/2;
+            const cy = rect.top + rect.height/2;
+            const rx = (Math.random()-0.5) * rect.width * 0.7;
+            const ry = (Math.random()-0.5) * rect.height * 0.6;
+            const pos = {
+                x: rx,
+                y: ry
+            };
+            const hue = Math.floor(Math.random()*360);
+            spawnBurst(pos.x, pos.y, hue, 12 + Math.floor(Math.random()*18), 2.6, 0.8);
+            }
+
+            // expose a function to create a stronger firework (used on click/re-bloom)
+            function bigBurstAtCanvasCenter() {
+            const rect = mainCanvas.getBoundingClientRect();
+            const cx = 0;
+            const cy = 0;
+            const hue = Math.floor(Math.random()*360);
+            spawnBurst(cx, cy, hue, 50, 3.6, 1.6);
+            }
+
+            // listen for clicks/touches on the main canvas to trigger an extra burst
+            mainCanvas.addEventListener('click', function(e){
+            // compute coordinates relative to fw center transform
+            const rect = mainCanvas.getBoundingClientRect();
+            const x = e.clientX - (rect.left + rect.width/2);
+            const y = e.clientY - (rect.top  + rect.height/2);
+            spawnBurst(x, y, Math.floor(Math.random()*360), 40, 3.8, 1.8);
+            }, { passive: true });
+
+            mainCanvas.addEventListener('touchstart', function(e){
+            if (!e.touches || !e.touches[0]) return;
+            const t = e.touches[0];
+            const rect = mainCanvas.getBoundingClientRect();
+            const x = t.clientX - (rect.left + rect.width/2);
+            const y = t.clientY - (rect.top  + rect.height/2);
+            spawnBurst(x, y, Math.floor(Math.random()*360), 36, 3.6, 1.6);
+            }, { passive: true });
+
+            // gentle background spawning interval
+            setInterval(function(){
+            if (Math.random() < 0.55) spawnRandomBackground();
+            }, 900 + Math.random()*700);
+
+            // animation loop
+            let last = performance.now();
+            function loop(now) {
+            const dt = Math.min(40, now - last);
+            last = now;
+
+            // clear with slight transparency to create trails
+            fctx.clearRect(-fw.width, -fw.height, fw.width*2, fw.height*2);
+            // use additive blending for glowy fireworks
+            fctx.globalCompositeOperation = 'lighter';
+
+            // update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.vx *= 0.995;
+                p.vy *= 0.996;
+                p.vx += p.ax * (dt/16.66);
+                p.vy += p.ay * (dt/16.66);
+                p.x += p.vx * (dt/16.66);
+                p.y += p.vy * (dt/16.66);
+                p.life += (dt/16.66);
+                const t = p.life / p.ttl;
+                p.alpha = Math.max(0, 1 - t);
+                p.size *= 0.997;
+
+                // draw glow
+                const gsize = (p.size * 2 + (1 - p.alpha) * 6);
+                fctx.beginPath();
+                const grad = fctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, gsize);
+                grad.addColorStop(0, `hsla(${p.hue}, 100%, 65%, ${p.alpha})`);
+                grad.addColorStop(0.3, `hsla(${p.hue}, 90%, 55%, ${p.alpha*0.6})`);
+                grad.addColorStop(1, `hsla(${p.hue}, 90%, 45%, 0)`);
+                fctx.fillStyle = grad;
+                fctx.arc(p.x, p.y, gsize, 0, Math.PI*2);
+                fctx.fill();
+
+                if (p.life > p.ttl || p.alpha <= 0.02) {
+                particles.splice(i, 1);
+                }
+            }
+
+            fctx.globalCompositeOperation = 'source-over';
+            requestAnimationFrame(loop);
+            }
+            requestAnimationFrame(loop);
+
+            // make a gentle initial burst and a few small twinkles (one extra for richer background)
+            setTimeout(() => { bigBurstAtCanvasCenter(); }, 350);
+            setTimeout(() => { spawnRandomBackground(); }, 700);
+            setTimeout(() => { spawnRandomBackground(); }, 1200);
+            setTimeout(() => { spawnRandomBackground(); }, 1600);
+        }
+
+        // attempt to init now and also once DOM is ready
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            setTimeout(init, 10);
+        } else {
+            document.addEventListener('DOMContentLoaded', init);
+        }
+        })();
+        </script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Growing Flower</title>
+    <style>
+        html,body { height:100%; margin:0; background:linear-gradient(180deg,#0f1724 0%, #071027 70%); display:flex; align-items:center; justify-content:center; }
+        canvas { width: min(90vmin, 800px); height: min(90vmin, 800px); display:block; border-radius:18px; box-shadow: 0 10px 40px rgba(2,6,23,0.7); background: radial-gradient(circle at 30% 20%, rgba(255,255,255,0.02), transparent 10%), linear-gradient(180deg, rgba(255,255,255,0.01), transparent); }
+        .hint { position:fixed; left:12px; bottom:10px; color:#a8c0ff66; font-family:system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial; font-size:12px; }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+    
+
+    <script>
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d', { alpha: true });
+
+        function fitCanvas() {
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = Math.floor(rect.width * dpr);
+            canvas.height = Math.floor(rect.height * dpr);
+            ctx.setTransform(dpr,0,0,dpr,0,0);
+        }
+        fitCanvas();
+        window.addEventListener('resize', fitCanvas);
+
+        // Flower parameters
+        const PETALS = 14;
+        const CENTER_RADIUS = 22;
+        let hueBase = Math.random() * 360;
+        let grow = 0;            // 0..1
+        let growDir = 1;         // 1 growing, -1 shrinking
+        const growSpeed = 0.01;  // growth speed
+        let time = 0;
+
+        function drawPetal(cx, cy, angle, t, colorHue, ctx) {
+            // t: 0..1 growth factor
+            const length = 120 * t + 10 * t * t; // ease-in-ish
+            const width = 46 * (0.5 + 0.5 * t);
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(angle);
+
+            // petal path using Bezier for a nice shape
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.bezierCurveTo(width*0.2, -length*0.25, width*0.9, -length*0.7, 0, -length);
+            ctx.bezierCurveTo(-width*0.9, -length*0.7, -width*0.2, -length*0.25, 0, 0);
+            ctx.closePath();
+
+            // radial-ish gradient fill
+            const g = ctx.createLinearGradient(0, -length, 0, 0);
+            g.addColorStop(0, `hsl(${colorHue},80%,60%)`);
+            g.addColorStop(0.6, `hsl(${(colorHue+25)%360},75%,54%)`);
+            g.addColorStop(1, `hsla(${(colorHue+40)%360},60%,45%,${0.98})`);
+            ctx.fillStyle = g;
+
+            // soft shadow and slight stroke
+            ctx.shadowColor = `hsla(${colorHue},80%,40%,0.35)`;
+            ctx.shadowBlur = 20 * t;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = `rgba(255,255,255,${0.07 + 0.03*t})`;
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawLeaf(cx, cy, angle, t, colorHue, ctx) {
+            const len = 90 * t;
+            const wid = 34 * t;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(0,0);
+            ctx.quadraticCurveTo(-wid, -len*0.35, 0, -len);
+            ctx.quadraticCurveTo(wid, -len*0.35, 0, 0);
+            ctx.closePath();
+            const lg = ctx.createLinearGradient(0, -len, 0, 0);
+            lg.addColorStop(0, `hsl(${(colorHue+90)%360},55%,34%)`);
+            lg.addColorStop(1, `hsl(${(colorHue+70)%360},60%,28%)`);
+            ctx.fillStyle = lg;
+            ctx.shadowBlur = 12 * t;
+            ctx.shadowColor = 'rgba(0,0,0,0.25)';
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.restore();
+        }
+
+        function draw() {
+            fitCanvas();
+            const w = canvas.width / (window.devicePixelRatio || 1);
+            const h = canvas.height / (window.devicePixelRatio || 1);
+
+            // background subtle vignette
+            ctx.clearRect(0,0,w,h);
+            const bg = ctx.createLinearGradient(0,0,0,h);
+            bg.addColorStop(0, '#07182b10');
+            bg.addColorStop(1, '#021018');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0,0,w,h);
+
+            const cx = w / 2;
+            const cy = h / 2 + 40;
+
+            // soft ground/glow
+            const ground = ctx.createRadialGradient(cx, cy+60, 10, cx, cy+60, 260);
+            ground.addColorStop(0, `rgba(255,240,200,${0.06 * grow})`);
+            ground.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = ground;
+            ctx.fillRect(0,0,w,h);
+
+            // leaves (only when growing past 0.25)
+            const leafT = Math.max(0, (grow-0.15)/0.85);
+            drawLeaf(cx - 90, cy + 70, -0.7, leafT, hueBase, ctx);
+            drawLeaf(cx + 90, cy + 70, 0.7, leafT, hueBase, ctx);
+
+            // petals
+            const rotation = Math.sin(time * 0.6) * 0.08 * (0.5 + grow);
+            const sway = Math.sin(time*1.2) * 0.06 * grow;
+            for (let i=0;i<PETALS;i++) {
+                const a = (i / PETALS) * Math.PI * 2 + rotation + (i%2===0 ? sway : -sway)*0.4;
+                const localHue = (hueBase + i * (360 / PETALS)) % 360;
+                // staggered growth across petals for a nicer bloom
+                const delay = (i / PETALS) * 0.14;
+                const pt = Math.max(0, Math.min(1, (grow - delay) / (1 - delay)));
+                drawPetal(cx, cy, a, pt, localHue, ctx);
+            }
+
+            // flower center
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.beginPath();
+            ctx.arc(0,0,CENTER_RADIUS*(0.6+0.4*grow),0,Math.PI*2);
+            const centerGrad = ctx.createRadialGradient(-12,-8,4,0,0, CENTER_RADIUS*2);
+            centerGrad.addColorStop(0, `hsl(${(hueBase+20)%360},85%,64%)`);
+            centerGrad.addColorStop(0.6, `hsl(${(hueBase+45)%360},88%,46%)`);
+            centerGrad.addColorStop(1, `hsl(${(hueBase+10)%360},60%,30%)`);
+            ctx.fillStyle = centerGrad;
+            ctx.shadowColor = 'rgba(0,0,0,0.22)';
+            ctx.shadowBlur = 14 * grow;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // little pollen dots
+            ctx.fillStyle = `hsl(${(hueBase+36)%360},85%,68%)`;
+            const pollenCount = Math.floor(8 + 10 * grow);
+            for (let p=0;p<pollenCount;p++) {
+                const ang = (p / pollenCount) * Math.PI*2 + time*0.3;
+                const r = 6 + 18 * grow;
+                const x = Math.cos(ang) * r * (0.4 + 0.6 * Math.random());
+                const y = Math.sin(ang) * r * (0.4 + 0.6 * Math.random());
+                ctx.beginPath();
+                ctx.arc(x, y, 2.2 + 1.5*Math.random(), 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        function animate() {
+            time += 0.016;
+            // growth logic: ease and small pulsing when fully bloomed
+            if (growDir === 1) {
+                grow += growSpeed;
+                if (grow >= 1) { grow = 1; growDir = 0; }
+            } else if (growDir === -1) {
+                grow -= growSpeed * 1.6;
+                if (grow <= 0) { grow = 0; growDir = 0; }
+            } else {
+                // idle: gentle breathing
+                grow = 0.92 + Math.sin(time*0.9)*0.06 * 0.6;
+            }
+
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        // start animated bloom
+        grow = 0;
+        growDir = 1;
+        requestAnimationFrame(animate);
+
+        // interaction: click to re-bloom with new color
+        function rebloom() {
+            hueBase = Math.random() * 360;
+            grow = 0;
+            growDir = 1;
+        }
+        canvas.addEventListener('click', rebloom);
+        canvas.addEventListener('touchstart', (e)=>{ e.preventDefault(); rebloom(); }, {passive:false});
+    </script>
+</body>
+</html></script>
